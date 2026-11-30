@@ -21,10 +21,19 @@ export function loadProfiles(defaults) {
       (profile.glossary === undefined || validPairs(profile.glossary))
     );
 
+    // Retain newly supplied defaults while restoring local configuration.
     const merged = new Map(defaults.map(profile => [profile.id, structuredClone(profile)]));
     for (const profile of profiles) {
       const seed = merged.get(profile.id);
-      merged.set(profile.id, {...seed, ...profile, group: profile.group ?? seed?.group ?? null});
+      const restored = {...seed, ...profile, group: profile.group ?? seed?.group ?? null};
+      if (seed?.id === 'jetsmart' && (profile.legendVersion ?? 0) < seed.legendVersion) {
+        // Replace only published legend entries; preserve group, glossary and custom aliases.
+        const updated = new Set([...seed.aliases, ...Object.values(seed.sections).flatMap(s => s.aliases)].map(([key]) => normalize(key)));
+        restored.aliases = [...profile.aliases.filter(([key]) => !updated.has(normalize(key))), ...seed.aliases];
+        restored.sections = structuredClone(seed.sections);
+        restored.legendVersion = seed.legendVersion;
+      }
+      merged.set(profile.id, restored);
     }
     return [...merged.values()];
   } catch {
