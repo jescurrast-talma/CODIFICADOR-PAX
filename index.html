@@ -20,7 +20,7 @@
     <main>
         <div class="intro airport-hero">
             <div>
-                <p class="eyebrow">OPERACIONES AEROPORTUARIAS ROSTERING / PAX</p>
+                <p class="eyebrow">OPERACIONES AEROPORTUARIAS / PAX</p>
                 <h1>Cada turno.<br>Listo para despegar.</h1>
                 <p class="lead">Sube un archivo base y genera el rol codificado y el grupo de tu aerolínea.</p>
             </div><button id="reset" class="text-button">Empezar de nuevo</button>
@@ -51,6 +51,15 @@
                         </select></label></div><button class="small-button" type="submit">Guardar grupo</button><button
                     id="cancel-group" class="text-button" type="button">Cancelar</button>
             </form>
+            <div id="jetsmart-section-control" hidden><label for="jetsmart-section">Leyenda JetSMART cuando el archivo
+                    no indica la sección</label><select id="jetsmart-section">
+                    <option value="">Automática: leer encabezados del archivo</option>
+                    <option value="capacity">Capacity</option>
+                    <option value="supervisores">Supervisores — turnos asignados al rol</option>
+                </select>
+                <p class="muted">Los encabezados Capacity y Turnos asignados al rol / Supervisores distinguen S2, S3 y
+                    S4. Si no aparecen, selecciona la leyenda del archivo. Todos los ACT se convierten en DESD.</p>
+            </div>
             <p id="airline-description" class="muted">Cargando configuración…</p>
         </section>
         <div class="period-controls"><label>Mes<select id="month">
@@ -125,9 +134,10 @@
             </div>
             <div id="pending" class="card pending-card" hidden>
                 <h3>Valores por revisar</h3>
-                <p class="muted">Asigna un código si lo conoces. Las descargas se habilitan cuando todos los turnos
-                    tienen un código válido.</p>
-                <div id="pending-list"></div><button id="apply" class="small-button">Aplicar códigos</button>
+                <p class="muted">Asigna un código PAX válido. Las equivalencias se guardarán para próximos archivos de
+                    esta aerolínea en este navegador y, cuando corresponda, por sección. No se sincronizan entre
+                    equipos. Las descargas se habilitan cuando todos los turnos tienen un código válido.</p>
+                <div id="pending-list"></div><button id="apply" class="small-button">Aplicar y guardar códigos</button>
             </div>
             <div class="card preview">
                 <div class="section-title">
@@ -151,7 +161,8 @@
                 <p id="preview-count" class="muted"></p>
             </div>
         </section>
-        <footer><span>PAX / Codificador de roles</span><span>Jean Franco Escurra Stuart</span></footer>
+        <footer><span>PAX / Codificador de roles</span><span>Tu Excel se procesa localmente en este dispositivo. ·
+                Manual PAX v2</span></footer>
     </main>
     <script src="vendor/jszip.min.js"></script>
     <script type="module" src="app.js"></script>
