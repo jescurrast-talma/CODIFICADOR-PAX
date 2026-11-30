@@ -232,7 +232,7 @@
         "02:30 A 13:00"
       ]
     ],
-    "legendVersion": 3,
+    "legendVersion": 4,
     "sections": {
       "capacity": {
         "label": "Capacity",
