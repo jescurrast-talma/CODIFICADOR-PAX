@@ -1,3 +1,4 @@
+import {periodUpdate} from './period.js';
 import {openExcel, readGlossary, makeLookup, analyze, exportExcel, normalize} from './excel.js';
 import {loadProfiles, saveProfiles, createProfile, profilePairs, validateGroup} from './profiles.js';
 import {exportGroup} from './group.js';
@@ -36,6 +37,7 @@ function updateControls() {
   const groupUnavailable = !activeProfile()?.group || !agents.length || !report || report.pending.size>0;
   element('download').disabled = busy || !report || report.pending.size>0;
   element('jetsmart-section').disabled=busy;
+  element('auto-period').disabled=busy;
   element('month').disabled=busy; element('year').disabled=busy;
   element('download-group').disabled = busy || groupUnavailable;
   element('download-both').disabled = busy || groupUnavailable;
@@ -48,6 +50,17 @@ function invalidateResult() {
   agents = [];
   overrides.clear();
   element('results').hidden = true;
+}
+
+function syncCurrentPeriod(announce = true) {
+  if (busy) return;
+  const next = periodUpdate(period(), element('auto-period').checked);
+  if (!next) return;
+  element('month').value = next.month;
+  element('year').value = next.year;
+  invalidateResult();
+  updateControls();
+  if (announce) showMessage('Período actualizado a '+String(next.month).padStart(2,'0')+'/'+next.year+' (hora de Perú). Si cargaste un rol, vuelve a codificarlo.');
 }
 
 function resetRole() {
@@ -207,6 +220,7 @@ element('glossary').addEventListener('change', async event => {
 });
 
 element('convert').addEventListener('click', async () => {
+  syncCurrentPeriod();
   busy = true;
   updateControls();
   showMessage('Leyendo horarios y preparando los archivos…');
@@ -315,6 +329,7 @@ function downloadBlob(blob, name) {
 }
 
 async function downloadOutput(kind) {
+  syncCurrentPeriod();
   busy = true;
   updateControls();
   try {
@@ -350,12 +365,13 @@ element('reset').addEventListener('click', () => {
 });
 
 try {
-  const responses = await Promise.all([fetch('./glossary.json'), fetch('./airlines.json'), fetch('./volantes.json')]);
+  const responses = await Promise.all([fetch('./glossary.json', {cache:'no-store'}), fetch('./airlines.json', {cache:'no-store'}), fetch('./volantes.json', {cache:'no-store'})]);
   if (responses.some(response => !response.ok)) throw new Error('No se pudo cargar la configuración inicial.');
   basePairs = await responses[0].json();
   profiles = loadProfiles(await responses[1].json());
   volantes=await responses[2].json();
-  const now=new Date();element('month').value=now.getMonth()+1;element('year').value=now.getFullYear();
+  const initialPeriod = periodUpdate({}, true);
+  element('month').value=initialPeriod.month; element('year').value=initialPeriod.year;
   renderProfiles();
 } catch (error) {
   showMessage(error.message, true);
@@ -364,6 +380,17 @@ try {
   updateControls();
 }
 
-for(const id of ['month','year'])element(id).addEventListener('change',()=>{invalidateResult();updateControls();});
+for(const id of ['month','year'])element(id).addEventListener('change',()=>{
+  element('auto-period').checked = false;
+  invalidateResult();updateControls();
+  showMessage('Período manual. Activa «Mes y año actuales» para volver a la fecha de Perú.');
+});
+element('auto-period').addEventListener('change',()=>{
+  syncCurrentPeriod(false);
+  showMessage(element('auto-period').checked ? 'Mes y año automáticos según la fecha de Perú.' : 'Período manual: selecciona el mes y año del rol.');
+});
+setInterval(()=>syncCurrentPeriod(), 30000);
+window.addEventListener('focus',()=>syncCurrentPeriod());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncCurrentPeriod();});
 
 element('jetsmart-section').addEventListener('change',()=>{invalidateResult();updateControls();showMessage('Leyenda cambiada. Vuelve a codificar el archivo.');});
