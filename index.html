@@ -51,16 +51,14 @@
                         </select></label></div><button class="small-button" type="submit">Guardar grupo</button><button
                     id="cancel-group" class="text-button" type="button">Cancelar</button>
             </form>
-            <div id="jetsmart-section-control" hidden><label for="jetsmart-section">Leyenda JetSMART cuando el archivo
-                    no indica la sección</label><select id="jetsmart-section">
-                    <option value="">Automática: leer encabezados del archivo</option>
+            <div id="jetsmart-section-control" class="legend-control" hidden><label
+                    for="jetsmart-section">Leyenda</label><select id="jetsmart-section"
+                    aria-label="Leyenda de JetSMART">
+                    <option value="">Automática</option>
                     <option value="capacity">Capacity</option>
-                    <option value="supervisores">Supervisores — turnos asignados al rol</option>
-                </select>
-                <p class="muted">Los encabezados Capacity y Turnos asignados al rol / Supervisores distinguen S2, S3 y
-                    S4. Si no aparecen, selecciona la leyenda del archivo. Todos los ACT se convierten en DESD.</p>
-            </div>
-            <p id="airline-description" class="muted">Cargando configuración…</p>
+                    <option value="supervisores">Supervisores</option>
+                </select></div>
+            <p id="airline-description" hidden></p>
         </section>
         <div class="period-controls"><label>Mes<select id="month">
                     <option value="1">Enero</option>
@@ -75,8 +73,11 @@
                     <option value="10">Octubre</option>
                     <option value="11">Noviembre</option>
                     <option value="12">Diciembre</option>
-                </select></label><label>Año<input id="year" type="number" min="2000" max="2100" value="2026"></label>
-            <p>Las fechas del archivo deben coincidir con el período seleccionado.</p>
+                </select></label><label>Año<input id="year" type="number" min="2000" max="2100"
+                    value=""></label><label><span>Período automático</span><span><input id="auto-period" type="checkbox"
+                        checked style="width:auto;min-height:0"> Mes y año actuales (Perú)</span></label>
+            <p>El período se actualiza automáticamente. Si eliges otro mes o año, pasa a modo manual. Las fechas del
+                archivo deben coincidir con el período seleccionado.</p>
         </div>
         <div class="workspace">
             <section class="card">
