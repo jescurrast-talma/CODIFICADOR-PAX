@@ -1167,3 +1167,8 @@ select:focus-visible {
     color: var(--ink);
     cursor: pointer
 }
+/* Ocultar todo el bloque de leyenda y configuración */
+#jetsmart-section-control,
+#airline-description {
+  display: none !important;
+}
