@@ -1,10 +1,10 @@
 import {openExcel, readGlossary, makeLookup, analyze, exportExcel, normalize} from './excel.js';
 import {loadProfiles, saveProfiles, createProfile, profilePairs, validateGroup} from './profiles.js';
 import {exportGroup} from './group.js';
-import {createResolver,analyzeRole,readUpdatedGlossary,cleanCode} from './engine.js';
+import {createResolver,analyzeRole,readUpdatedGlossary,cleanCode,rememberCorrections} from './engine.js';
 import {exportRole} from './role.js';
 let volantes=[];
-const period=()=>({month:Number(element('month').value),year:Number(element('year').value)});
+const period=()=>({month:Number(element('month').value),year:Number(element('year').value),section:selectedId==='jetsmart'?element('jetsmart-section').value:undefined});
 const runAnalysis=()=>analyzeRole(book,lookup,period(),overrides);
 
 const element = id => document.getElementById(id);
@@ -35,6 +35,7 @@ function updateControls() {
   }
   const groupUnavailable = !activeProfile()?.group || !agents.length || !report || report.pending.size>0;
   element('download').disabled = busy || !report || report.pending.size>0;
+  element('jetsmart-section').disabled=busy;
   element('month').disabled=busy; element('year').disabled=busy;
   element('download-group').disabled = busy || groupUnavailable;
   element('download-both').disabled = busy || groupUnavailable;
@@ -74,6 +75,7 @@ function renderProfiles() {
     element('airlines').append(button);
   }
   const profile = activeProfile();
+  element('jetsmart-section-control').hidden=profile.id!=='jetsmart';
   document.body.dataset.airline=profile.id;
   element("operation-name").textContent=profile.name;
   element("operation-code").textContent=({ar:"AR",aircanada:"AC",airtransat:"TS",arajet:"DM",jetsmart:"JA",sky:"H2",avianca:"AV",delta:"DL",copa:"CM"})[profile.id]||"PAX";
@@ -279,11 +281,26 @@ element('apply').addEventListener('click', () => {
     }
     additions.set(input.dataset.key, code);
   }
-  additions.forEach((value, key) => overrides.set(key, value));
-  report = runAnalysis();
-  renderResult();
-  agents=report.records; updateControls();
-  showMessage(report.pending.size ? 'Todavía hay valores pendientes.' : 'Códigos aplicados. Los dos archivos están listos.');
+  if (!additions.size) {showMessage('Escribe al menos un código válido.');return;}
+  try {
+    const updated = structuredClone(activeProfile());
+    const learned = rememberCorrections(updated, report.pending, additions, lookup);
+    const nextOverrides = new Map([...overrides, ...additions]);
+    const nextLookup = createResolver(updated.glossary ?? basePairs, updated, updated.volantes ?? volantes);
+    const nextReport = analyzeRole(book, nextLookup, period(), nextOverrides);
+    profiles[profiles.findIndex(profile => profile.id === selectedId)] = updated;
+    const persisted = learned.saved ? saveProfiles(profiles) : true;
+    overrides = nextOverrides;
+    report = nextReport;
+    agents = report.records;
+    renderProfiles();
+    renderResult();
+    updateControls();
+    let message = report.pending.size ? 'Todavía hay valores pendientes. ' : 'Códigos aplicados. Los dos archivos están listos. ';
+    if (learned.saved) message += persisted ? learned.saved+' equivalencias guardadas para los próximos archivos de '+updated.name+' en este navegador.' : 'No se pudo guardar en el navegador. Las equivalencias solo estarán disponibles durante esta sesión.';
+    if (learned.skipped) message += ' Algunas correcciones solo se aplican a este archivo: los vacíos, las fórmulas y los códigos con sección sin definir no se guardan como reglas.';
+    showMessage(message, !persisted);
+  } catch (error) {showMessage(error.message, true);}
 });
 
 function downloadBlob(blob, name) {
@@ -348,3 +365,5 @@ try {
 }
 
 for(const id of ['month','year'])element(id).addEventListener('change',()=>{invalidateResult();updateControls();});
+
+element('jetsmart-section').addEventListener('change',()=>{invalidateResult();updateControls();showMessage('Leyenda cambiada. Vuelve a codificar el archivo.');});
