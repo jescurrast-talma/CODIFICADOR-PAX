@@ -6,6 +6,7 @@ const aliasKey = value => cleanCode(value).replace(/[.!,;:*]+$/g, '');
 const nameHeader = /^(AGENTES?|APELLIDOS Y NOMBRES|NOMBRES Y APELLIDOS|COLABORADOR(?:ES)?|NOMBRES|NOMBRE)$/;
 const timeKey = value => normalize(String(value).replace(/\(\s*\+\s*1\s*\)/g, '').replace(/—/g, '-'));
 const isTime = value => /^\d{2}:\d{2} A \d{2}:\d{2}$/.test(timeKey(value));
+const learnedKey = value => isTime(value) ? timeKey(value) : aliasKey(value);
 const single = set => set?.size === 1 ? [...set][0] : null;
 function minutes(time) { const [h,m]=time.split(':').map(Number); return h*60+m; }
 function timeVector(value) { return [...value.matchAll(/\d{2}:\d{2}/g)].map(m => minutes(m[0])); }
@@ -19,16 +20,30 @@ export function createResolver(pairs, profile, volantes = []) {
   const aliases=new Map((profile.aliases||[]).map(([a,b])=>[aliasKey(a),b]));
   const byCode=new Map(cleanPairs.filter(([v])=>isTime(v)).map(([v,c])=>[c,timeKey(v)]));
   const exact=value=>single(lookup.get(timeKey(value)));
-  return function resolve(value) {
+  return function resolve(value, context = {}) {
     const codeInput=cleanCode(value), key=timeKey(value), ak=aliasKey(value);
     if(known.has(codeInput)) return {code:codeInput,reason:'Código PAX'};
     if(profile.id==='jetsmart' && /^ACT\d*$/.test(ak)) return {code:'DESD',reason:'ACT Jet Smart'};
     if(profile.id==='copa' && isTime(value)) return {code:'DESD',reason:'Horario numérico Copa'};
+    const sectionId = context.section || profile.selectedSection || '';
+    const saved = (profile.learnedAliases || []).find(entry => entry.key === learnedKey(value) && entry.section === sectionId)
+      || (profile.learnedAliases || []).find(entry => entry.key === learnedKey(value) && entry.section === '');
+    if (saved && known.has(cleanCode(saved.code))) return {code:cleanCode(saved.code),reason:'Equivalencia guardada · '+profile.name};
     let alias=ak;
     if(profile.id==='copa' && /^OJT(?:-|\s|$)/i.test(cleanName(value))) {
       const suffix=cleanName(value).replace(/^OJT[\s-]*/i,'');
       if(!suffix) return {code:'CAPA',reason:'OJT sin turno'};
       alias=aliasKey(suffix);
+    }
+    const sections = Object.entries(profile.sections || {});
+    const alternatives = sections.filter(([, section]) => section.aliases.some(([a]) => aliasKey(a) === alias));
+    if (alternatives.length) {
+      const sectionId = context.section || profile.selectedSection;
+      const selected = alternatives.find(([id]) => id === sectionId);
+      if (!selected) return {reason:'Indica la sección: Capacity o Supervisores',candidates:[...new Set(alternatives.map(([, s]) => exact(s.aliases.find(([a]) => aliasKey(a) === alias)[1])).filter(Boolean))]};
+      const target = selected[1].aliases.find(([a]) => aliasKey(a) === alias)[1];
+      const code = exact(target);
+      return code ? {code,reason:'Leyenda '+profile.name+' · '+selected[1].label} : {reason:'Horario de la leyenda sin equivalencia PAX'};
     }
     if(profile.unresolved?.[alias]) return {reason:'Leyenda contradictoria',candidates:profile.unresolved[alias].map(exact).filter(Boolean)};
     if(aliases.has(alias)) {
@@ -53,6 +68,30 @@ export function createResolver(pairs, profile, volantes = []) {
     if(code)return {code,reason:'Glosario PAX'};
     return {reason:lookup.get(key)?.size>1?'Equivalencia ambigua':'Sin equivalencia en glosario',candidates:[...(lookup.get(key)||[])]};
   };
+}
+
+// Save only reusable text equivalences, never blanks or formula cells.
+export function rememberCorrections(profile, pending, additions, resolver) {
+  const learned = structuredClone(profile.learnedAliases || []);
+  let saved = 0, skipped = 0;
+  for (const [key, value] of additions) {
+    const entry = pending.get(key);
+    if (!entry) continue;
+    const code = cleanCode(value);
+    if (resolver(code).code !== code) throw new Error('El código '+code+' no está en el glosario.');
+    const original = entry.original ?? entry.cells[0]?.original ?? '';
+    const section = entry.section || '';
+    const ambiguous = Object.values(profile.sections || {}).filter(s => s.aliases.some(([a]) => aliasKey(a) === aliasKey(original))).length > 1;
+    if (!cleanName(original) || entry.cells.some(item => item.cell.formula) || (ambiguous && !section)) {skipped++;continue;}
+    // ACT is a fixed JetSMART rule, not a learnable exception.
+    if (profile.id === 'jetsmart' && /^ACT\d*$/.test(aliasKey(original))) {skipped++;continue;}
+    const item = {key:learnedKey(original),original:cleanName(original),section,code};
+    const index = learned.findIndex(old => old.key === item.key && old.section === section);
+    if (index < 0) learned.push(item); else learned[index] = item;
+    saved++;
+  }
+  profile.learnedAliases = learned;
+  return {saved,skipped};
 }
 
 export function readUpdatedGlossary(book) {
@@ -90,18 +129,32 @@ function parseDay(value,month,year) {
   return day;
 }
 
-export function analyzeRole(book, resolver, {month,year}, overrides=new Map()) {
+export function detectRoleSection(value) {
+  const text = cleanName(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  if (/^(?:TURNOS POR )?CAPACITY$/.test(text)) return 'capacity';
+  if (/^(?:TURNOS ASIGNADOS AL ROL|SUPERVISORES(?: — TURNOS ASIGNADOS AL ROL)?)$/.test(text)) return 'supervisores';
+  return null;
+}
+
+export function analyzeRole(book, resolver, {month,year,section:defaultSection}, overrides=new Map()) {
   month=Number(month);year=Number(year);
   if(!Number.isInteger(month)||month<1||month>12||!Number.isInteger(year)||year<2000||year>2100)throw new Error('Selecciona un mes y año válidos.');
   const records=[],byDni=new Map(),dates=new Set(),processed=[],changes=[],pending=new Map(),warnings=[];
   for(const sheet of book.sheets) {
-    let nc,dc,days=[];
+    let nc,dc,days=[],section=detectRoleSection(sheet.name) || defaultSection;
+    let sectionLabel = section || '';
     for(const row of sheet.rows) {
       const nh=row.find(c=>nameHeader.test(normalize(c.value))), dh=row.find(c=>normalize(c.value)==='DNI');
       if(nh&&dh){
         nc=nh.column;dc=dh.column;days=[];
         for(const c of row){if(c===nh||c===dh)continue;const day=parseDay(c.value,month,year);if(day!==null){if(days.some(d=>d.day===day))throw new Error('Día duplicado en '+sheet.name);days.push({column:c.column,day});dates.add(day);}}
         continue;
+      }
+      // Section headings apply to subsequent workers, never to a worker's name.
+      if (!row.some(c => /^\d{8}$/.test(cleanCode(c.value)))) {
+        const heading = row.map(c => detectRoleSection(c.value)).find(Boolean);
+        if (heading) {section=heading;sectionLabel=heading;continue;}
+        if (row.some(c => /^(TOTAL|LEYENDA|OBSERVACIONES)\b/.test(normalize(c.value)))) {nc=null;continue;}
       }
       if(!nc||!days.length)continue;
       const name=cleanName(row.find(c=>c.column===nc)?.value), dni=cleanCode(row.find(c=>c.column===dc)?.value);
@@ -116,7 +169,7 @@ export function analyzeRole(book, resolver, {month,year}, overrides=new Map()) {
       if(!record){record={name,dni,shifts:{}};records.push(record);byDni.set(dni,record);}
       for(const d of days){
         const cell=row.find(c=>c.column===d.column)||{column:d.column,address:d.column+(row[0]?.address?.match(/\d+/)?.[0]||'?'),value:''};
-        const original=String(cell.value??''),key=timeKey(original)||'(VACÍO)',resolution=resolver(original);
+        const original=String(cell.value??''),rawKey=timeKey(original)||'(VACÍO)',key=sectionLabel?sectionLabel+'::'+rawKey:rawKey,resolution=resolver(original,{section});
         const override=overrides.get(key);
         if(override){const checked=resolver(override);if(!checked.code||checked.code!==cleanCode(override))throw new Error('El código manual '+override+' no está en el glosario.');resolution.code=checked.code;resolution.reason='Corrección manual';}
         if(cell.formula){resolution.code=null;resolution.reason='Fórmula: reemplázala por un valor en el archivo base';}
@@ -124,7 +177,7 @@ export function analyzeRole(book, resolver, {month,year}, overrides=new Map()) {
         if(Object.hasOwn(record.shifts,d.day))throw new Error('DNI '+dni+' repetido para el día '+d.day+'. Revisa las filas duplicadas.');
         record.shifts[d.day]=resolution.code||null;
         if(!resolution.code){
-          if(!pending.has(key))pending.set(key,{key,value:original||'(Vacío)',cells:[],reason:resolution.reason,candidates:resolution.candidates||[]});
+          if(!pending.has(key))pending.set(key,{key,original,section:sectionLabel,value:(original||'(Vacío)')+(sectionLabel?' · '+sectionLabel:''),cells:[],reason:resolution.reason,candidates:resolution.candidates||[]});
           pending.get(key).cells.push(item);
         }else if(original!==resolution.code)changes.push(item);
         if(resolution.approximate)warnings.push(item);
