@@ -3,7 +3,7 @@ import {cleanName} from './engine.js';
 
 export const GROUP_HEADERS = ['ORDEN DE GRUPO', 'GRUPO', 'NOMBRE', 'DNI', 'LIDER', 'AREA'];
 
-
+/** Collect one group member per DNI from the same sheets used for the role. */
 export function collectAgents(book, processedSheets) {
   const agents = new Map();
   for (const sheet of book.sheets) {
@@ -51,7 +51,7 @@ function escapeXml(value) {
   })[character]);
 }
 
-
+/** Build a standard XLSX containing the six columns from the supplied group format. */
 export async function exportGroup(agents, settings, type = 'blob') {
   const rows = groupRows(agents, settings);
   const namespace = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
