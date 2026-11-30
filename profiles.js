@@ -33,6 +33,11 @@ export function loadProfiles(defaults) {
         restored.sections = structuredClone(seed.sections);
         restored.legendVersion = seed.legendVersion;
       }
+      // A saved profile must not hide newly published or missing default aliases.
+      if (seed) {
+        const present = new Set(restored.aliases.map(([key]) => normalize(key)));
+        restored.aliases.push(...seed.aliases.filter(([key]) => !present.has(normalize(key))));
+      }
       merged.set(profile.id, restored);
     }
     return [...merged.values()];
